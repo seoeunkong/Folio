@@ -5,6 +5,14 @@ import icon from '../../resources/icon.png?asset'
 import { getSetting, setSetting } from './db'
 
 const COLLAPSED_HEIGHT = 44
+/**
+ * Windows에서 'floating'(기본값)은 Electron이 작업 표시줄 바로 뒤에 놓는다. 그래서 다른 '항상 위' 창
+ * (Teams 회의 미니 창 등)이 뜨면 그 아래로 깔리고, 위젯을 클릭해도 다시 올라오지 않는다.
+ * 'screen-saver'는 그런 배치를 하지 않아 '항상 위' 창들 사이에서도 맨 위로 올라갈 수 있다.
+ */
+const TOP_LEVEL = 'screen-saver'
+/** 다른 앱이 나중에 띄운 '항상 위' 창이 위젯을 덮었는지 확인하는 간격 */
+const KEEP_ON_TOP_MS = 1500
 const preload = join(__dirname, '../preload/index.js')
 
 function loadView(win: BrowserWindow, view: 'widget' | 'main') {
@@ -40,13 +48,27 @@ export class Windows {
       minHeight: COLLAPSED_HEIGHT,
       frame: false,
       skipTaskbar: true,
+      // 최소화 버튼이 없는 위젯이라 최소화는 Win+M 같은 OS 동작뿐이다. 숨기기는 버튼·단축키·트레이로 한다.
+      minimizable: false,
       show: false,
       icon,
       webPreferences: { preload },
     })
-    win.setAlwaysOnTop(getSetting<boolean>(this.db, 'widget_pinned') ?? true, 'floating')
+    this.widget = win
+    this.setWidgetPinned(getSetting<boolean>(this.db, 'widget_pinned') ?? true)
     win.setOpacity(getSetting<number>(this.db, 'widget_opacity') ?? 1)
     win.once('ready-to-show', () => win.showInactive())
+
+    // ── 항상 위 유지 ──
+    // 다른 앱으로 포커스가 넘어갈 때와 주기적으로 맨 위를 다시 확인한다(포커스는 빼앗지 않는다).
+    win.on('blur', () => this.raiseWidget())
+    win.on('show', () => this.raiseWidget())
+    const keepOnTop = setInterval(() => this.raiseWidget(), KEEP_ON_TOP_MS)
+    win.on('closed', () => clearInterval(keepOnTop))
+    // OS가 최소화하면(Win+D·Win+M 등) 고정 상태일 때 활성화 없이 바로 되살린다.
+    win.on('minimize', () => {
+      if (this.isPinned()) setImmediate(() => !win.isDestroyed() && win.showInactive())
+    })
 
     // 닫기는 숨기기. 종료는 트레이 메뉴에서만.
     win.on('close', (e) => {
@@ -72,7 +94,22 @@ export class Windows {
     win.on('resized', save)
 
     loadView(win, 'widget')
-    this.widget = win
+  }
+
+  private isPinned() {
+    return getSetting<boolean>(this.db, 'widget_pinned') ?? true
+  }
+
+  setWidgetPinned(pinned: boolean) {
+    this.widget.setAlwaysOnTop(pinned, TOP_LEVEL)
+    this.raiseWidget()
+  }
+
+  /** 고정 상태이고 보이는 중이면 '항상 위' 창들 중 맨 위로 올린다. 이미 맨 위면 아무 일도 없다. */
+  raiseWidget() {
+    const win = this.widget
+    if (win.isDestroyed() || !win.isVisible() || win.isMinimized() || !win.isAlwaysOnTop()) return
+    win.moveTop()
   }
 
   setWidgetCollapsed(collapsed: boolean) {
@@ -91,6 +128,7 @@ export class Windows {
   toggleWidget() {
     if (this.widget.isVisible() && this.widget.isFocused()) this.widget.hide()
     else {
+      if (this.widget.isMinimized()) this.widget.restore()
       this.widget.show()
       this.widget.focus()
     }

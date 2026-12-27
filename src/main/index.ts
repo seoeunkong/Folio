@@ -1,4 +1,4 @@
-import { app, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, Tray } from 'electron'
+import { app, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, screen, Tray } from 'electron'
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import icon from '../../resources/icon.png?asset'
@@ -55,6 +55,10 @@ app.whenReady().then(() => {
   setInterval(checkDay, 30_000)
   powerMonitor.on('resume', () => checkDay(true))
   powerMonitor.on('unlock-screen', () => checkDay(true))
+  // 절전·잠금 해제나 모니터 구성 변경 뒤에는 창 순서가 흐트러질 수 있어 위젯을 다시 올린다
+  powerMonitor.on('resume', () => wins.raiseWidget())
+  powerMonitor.on('unlock-screen', () => wins.raiseWidget())
+  screen.on('display-metrics-changed', () => wins.raiseWidget())
 
   // ── 설정 ──────────────────────────────────────────────
   const getPrefs = (): Prefs => ({
@@ -73,7 +77,7 @@ app.whenReady().then(() => {
     }
     if (p.widgetPinned !== undefined) {
       setSetting(db, 'widget_pinned', p.widgetPinned)
-      wins.widget.setAlwaysOnTop(p.widgetPinned, 'floating')
+      wins.setWidgetPinned(p.widgetPinned)
     }
     if (p.widgetCollapsed !== undefined) wins.setWidgetCollapsed(p.widgetCollapsed)
     if (p.openAtLogin !== undefined) app.setLoginItemSettings({ openAtLogin: p.openAtLogin })
