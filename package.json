@@ -1,7 +1,7 @@
 {
   "name": "folio",
   "productName": "Folio",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "하루의 작업과 생각이 쌓이는 나만의 기록집",
   "private": true,
   "main": "out/main/index.js",
